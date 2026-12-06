@@ -387,32 +387,61 @@ class LiveDatabaseService:
         with no tempauth token and no expiry, so it is safe to store in
         the live Business Central database.
 
-        The library name is intentionally omitted: SharePoint resolves
-        files in the site's default document library without it, which
-        keeps the URL short enough for the ``NVARCHAR(100)`` columns on
-        the live ``Attached Documents - Claims`` table.
+        URL shape:
+            {scheme}://{SHAREPOINT_URL}[/{SHAREPOINT_SITE}]
+                /{SHAREPOINT_DOCUMENT_LIBRARY}/{relative_path}
 
-        Example output:
-            https://ufaakenya.sharepoint.com/sites/UFAA/claim_documents/2026/09/21/id_copy.pdf
+        Rules:
+          * ``SHAREPOINT_URL`` is treated as a bare host. Any scheme the
+            caller included is stripped, then ``https://`` is re-added so
+            the stored URL is always absolute.
+          * ``SHAREPOINT_SITE`` is only inserted when it is a real site
+            sub-path (e.g. ``"sites/UFAA"``). A value of ``"/"`` or ``""``
+            is treated as "no site sub-path" and is omitted.
+          * ``SHAREPOINT_DOCUMENT_LIBRARY`` is always inserted when set.
+            Without it SharePoint cannot resolve which library the file
+            lives in, which is exactly the bug this fixes.
+
+        Example output (with the current settings):
+            https://ufaakenya.sharepoint.com/APPLICATIONDOCS/claim_documents/2026/09/21/kra_pin.pdf
 
         Returns ``""`` when ``SHAREPOINT_URL`` is not configured or the
-        path is empty.
+        relative path is empty.
         """
         if not relative_path:
             return ""
 
-        site_url = (getattr(settings, "SHAREPOINT_URL", "") or "").rstrip("/")
-        site_path = (getattr(settings, "SHAREPOINT_SITE", "") or "").strip("/")
-
-        if not site_url:
+        raw_url = (getattr(settings, "SHAREPOINT_URL", "") or "").strip()
+        if not raw_url:
             return ""
+
+        # Normalise the host: drop any scheme, then re-add https:// so the
+        # resulting URL is always absolute and parseable.
+        host = re.sub(
+            r"^https?://", "", raw_url, flags=re.IGNORECASE,
+        ).strip("/")
+        if not host:
+            return ""
+        scheme = "https"
+
+        # Site sub-path (optional). "/" and "" both mean "no sub-path".
+        site_path = (
+            getattr(settings, "SHAREPOINT_SITE", "") or ""
+        ).strip("/")
+
+        # Document library (required for the URL to resolve correctly).
+        library = (
+            getattr(settings, "SHAREPOINT_DOCUMENT_LIBRARY", "") or ""
+        ).strip("/")
 
         clean_path = str(relative_path).replace("\\", "/").lstrip("/")
         encoded_path = quote(clean_path, safe="/")
 
-        parts = [site_url]
+        parts = [f"{scheme}://{host}"]
         if site_path:
-            parts.append(site_path)
+            parts.append(quote(site_path, safe="/"))
+        if library:
+            parts.append(quote(library, safe="/"))
         parts.append(encoded_path)
 
         return "/".join(p.rstrip("/") for p in parts)
@@ -1673,8 +1702,18 @@ class LiveDatabaseService:
                             #   2. expire within the hour.
                             #
                             # ``build_stable_sharepoint_url()`` produces a
-                            # canonical URL that fits the column and remains
-                            # valid for as long as the file exists.
+                            # canonical URL of the form:
+                            #   {scheme}://{SHAREPOINT_URL}
+                            #       [/{SHAREPOINT_SITE}]
+                            #       /{SHAREPOINT_DOCUMENT_LIBRARY}
+                            #       /{relative_path}
+                            #
+                            # For the current settings that yields e.g.
+                            #   https://ufaakenya.sharepoint.com
+                            #       /APPLICATIONDOCS/claim_documents/2026/09/21/kra_pin.pdf
+                            #
+                            # which both fits the column and remains valid for
+                            # as long as the file exists in SharePoint.
                             # ------------------------------------------------------
                             relative_path = ""
                             if doc.file:

@@ -51,7 +51,7 @@ IPRS_RETRY_DELAY = 1
 # ---- Rate limiting (per IP, per hour) ----
 # Since /lookup/ is a public endpoint used during registration,
 # we throttle by IP rather than by user.
-IPRS_MAX_SEARCHES_PER_IP_PER_HOUR = 20
+IPRS_MAX_SEARCHES_PER_IP_PER_HOUR = 500
 
 
 # These settings are necessary for the modal windows to function
@@ -196,7 +196,7 @@ DATABASES = {
         'NAME': 'UFAAv24',
         'USER': 'ereunifymobile',
         'PASSWORD': 'R3un1fy@ufaa',
-        'HOST': '192.168.40.54',
+        'HOST': '192.168.40.50',
         'PORT': '1433',
         'OPTIONS': {
             'driver': 'ODBC Driver 18 for SQL Server',
