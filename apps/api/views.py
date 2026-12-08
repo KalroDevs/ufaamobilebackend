@@ -148,7 +148,8 @@ class AuthViewSet(viewsets.GenericViewSet):
                 f'User registered with ID: {user.id_number}', request,
             )
 
-            django_login(request, user)
+            # Added backend argument to prevent multiple backend error
+            django_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
             request.session.set_expiry(60 * 60 * 72)
             csrf_token = get_token(request)
 
@@ -230,7 +231,8 @@ class AuthViewSet(viewsets.GenericViewSet):
         user = serializer.validated_data['user']
 
         try:
-            django_login(request, user)
+            # Added backend argument to prevent multiple backend error
+            django_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
             request.session.set_expiry(60 * 60 * 72)
             csrf_token = get_token(request)
             refresh = RefreshToken.for_user(user)

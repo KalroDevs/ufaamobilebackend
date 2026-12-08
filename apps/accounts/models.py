@@ -24,6 +24,39 @@ class UserManager(BaseUserManager):
     def deleted(self):
         return super().get_queryset().filter(is_deleted=True)
 
+    def create_user(self, username, email=None, password=None, **extra_fields):
+        """
+        Create and save a regular User with the given username, email and password.
+        """
+        if not username:
+            raise ValueError('The given username must be set')
+        
+        email = self.normalize_email(email) if email else None
+        
+        # Ensure is_staff and is_superuser default to False for regular users
+        extra_fields.setdefault('is_staff', False)
+        extra_fields.setdefault('is_superuser', False)
+        
+        user = self.model(username=username, email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, username, email=None, password=None, **extra_fields):
+        """
+        Create and save a SuperUser with the given username, email and password.
+        """
+        extra_fields.setdefault('is_staff', True)
+        extra_fields.setdefault('is_superuser', True)
+        extra_fields.setdefault('role', 'admin')
+
+        if extra_fields.get('is_staff') is not True:
+            raise ValueError('Superuser must have is_staff=True.')
+        if extra_fields.get('is_superuser') is not True:
+            raise ValueError('Superuser must have is_superuser=True.')
+
+        return self.create_user(username, email, password, **extra_fields)
+
 
 class User(AbstractUser):
     """Extended User model for UFAA Kenya"""
@@ -210,7 +243,11 @@ class User(AbstractUser):
 
     # ==================== MANAGERS ====================
     objects = UserManager()            # default — hides soft-deleted
-    all_objects = BaseUserManager()    # unfiltered
+    # For consistency, all_objects should use the same manager but override the filter
+    # or we just rely on the custom manager's methods. We'll keep BaseUserManager 
+    # as an unfiltered fallback, but you should use `User.objects.all_with_deleted()` 
+    # or `User.objects.deleted()` in your code.
+    all_objects = BaseUserManager()    
 
     class Meta:
         db_table = 'users'
@@ -247,16 +284,6 @@ class User(AbstractUser):
 
     @property
     def is_staff_role(self):
-        """
-        Return True if the user has a staff-level role on the custom
-        `role` field.
-
-        This is the app-level equivalent of Django's is_staff flag.
-        Mobile-app staff users are created with role='staff' but Django
-        leaves is_staff=False (that flag is only set by createsuperuser
-        or by the admin). Every staff-only endpoint in the app should
-        use this property instead of user.is_staff.
-        """
         return self.role in ('staff', 'admin')
 
     @property
@@ -267,14 +294,12 @@ class User(AbstractUser):
 
     @property
     def get_full_name_display(self):
-        """Return full name or fallback to username"""
         if self.is_deleted:
             return "Deleted User"
         return self.name or self.get_full_name() or self.username
 
     @property
     def display_name(self):
-        """Safe display name — never leaks anonymized data for deleted users."""
         if self.is_deleted:
             return "Deleted User"
         return self.name or self.get_full_name() or self.username
@@ -385,7 +410,6 @@ class User(AbstractUser):
 
     @classmethod
     def get_staff_users(cls):
-        """Return every active, non-deleted user with a staff/admin role."""
         return cls.objects.filter(
             role__in=('staff', 'admin'),
             is_active=True,
@@ -393,7 +417,6 @@ class User(AbstractUser):
 
     @classmethod
     def get_staff_by_email(cls, email):
-        """Look up a staff user by email — returns None if not staff."""
         if not email:
             return None
         return cls.objects.filter(
@@ -594,9 +617,6 @@ class UserDevice(models.Model):
 class Notification(models.Model):
     """
     In-app notification for a user.
-
-    Created by background tasks (e.g. the rejected-claims sync) and
-    read by the mobile app through the /api/notifications/ endpoints.
     """
 
     CATEGORY_CHOICES = [
@@ -622,19 +642,11 @@ class Notification(models.Model):
     )
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True)
-
-    # Optional link to a domain object. We store both the model name
-    # and the object id so the client can navigate without needing a
-    # GenericForeignKey.
     related_model = models.CharField(max_length=50, blank=True)
     related_object_id = models.CharField(max_length=100, blank=True)
-
-    # Structured payload the mobile app can act on.
     metadata = models.JSONField(default=dict, blank=True)
-
     is_read = models.BooleanField(default=False, db_index=True)
     read_at = models.DateTimeField(null=True, blank=True)
-
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
@@ -661,9 +673,6 @@ class Notification(models.Model):
 class AccountDeletionRequest(models.Model):
     """
     Immutable audit trail of account deletions.
-
-    No ForeignKey to User — the row survives even if the user row is
-    physically purged by `purge_deleted_users`.
     """
 
     REASON_CHOICES = [
