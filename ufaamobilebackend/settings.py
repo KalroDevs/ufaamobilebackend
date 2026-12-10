@@ -53,6 +53,12 @@ IPRS_RETRY_DELAY = 1
 # we throttle by IP rather than by user.
 IPRS_MAX_SEARCHES_PER_IP_PER_HOUR = 500
 
+# The public domain of the Django backend (no trailing slash)
+BACKEND_URL = "https://mobile.ufaa.go.ke"
+
+# The public domain of your frontend (no trailing slash)
+FRONTEND_URL = "https://mobile.ufaa.go.ke"
+
 
 # These settings are necessary for the modal windows to function
 X_FRAME_OPTIONS = "SAMEORIGIN"

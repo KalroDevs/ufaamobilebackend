@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Email Verification · UFAA</title>
+  <meta name="description" content="UFAA account email verification result" />
+  <style>
+    /* ---------- UFAA Purple & Gold Palette ---------- */
+    :root {
+      --ufaa-purple-900: #1a0f2e;   /* very deep purple */
+      --ufaa-purple-800: #2E1A47;   /* primary brand purple */
+      --ufaa-purple-600: #4A2C73;   /* lighter accent purple */
+      --ufaa-purple-100: #f3eff9;   /* tint background */
+      
+      --ufaa-gold-600:  #C59B27;    /* gold from logo */
+      --ufaa-gold-400:  #E3C15A;    /* lighter gold */
+      --ufaa-gold-100:  #fdf8e8;    /* gold tint */
+      
+      --ufaa-red-600:   #b02a37;
+      --ufaa-red-100:   #fbe9eb;
+      
+      --ink-900: #1b1f1d;
+      --ink-600: #4a5551;
+      --ink-300: #d1d5db;
+      --paper:   #ffffff;
+      --page-bg: #f9f8fa;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+    }
+
+    body {
+      font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      background:
+        radial-gradient(1200px 600px at 100% -10%, var(--ufaa-purple-100), transparent 60%),
+        radial-gradient(900px 500px at -10% 110%, var(--ufaa-gold-100), transparent 55%),
+        var(--page-bg);
+      color: var(--ink-900);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    /* ---------- Top bar ---------- */
+    .ufaa-topbar {
+      background: linear-gradient(90deg, var(--ufaa-purple-900), var(--ufaa-purple-800));
+      color: #fff;
+      border-bottom: 4px solid var(--ufaa-gold-600);
+    }
+    .ufaa-topbar__inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    
+    /* Logo placeholder matching the image style */
+    .ufaa-logo {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: #fff;
+      color: var(--ufaa-purple-800);
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 15px;
+      letter-spacing: .5px;
+      flex: 0 0 auto;
+      box-shadow: 0 2px 8px rgba(0,0,0,.15);
+      border: 2px solid var(--ufaa-gold-400);
+    }
+    
+    .ufaa-brand__name {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: .3px;
+      line-height: 1.1;
+      text-transform: uppercase;
+    }
+    .ufaa-brand__sub {
+      font-size: 11px;
+      color: var(--ufaa-gold-400);
+      letter-spacing: .5px;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+    
+    .ufaa-topbar__spacer { flex: 1; }
+    .ufaa-topbar__link {
+      color: #fff;
+      text-decoration: none;
+      font-size: 13px;
+      padding: 8px 12px;
+      border: 1px solid rgba(255,255,255,.3);
+      border-radius: 8px;
+      transition: background .15s ease;
+    }
+    .ufaa-topbar__link:hover { background: rgba(255,255,255,.1); }
+
+    /* ---------- Main card ---------- */
+    main {
+      flex: 1;
+      width: 100%;
+      max-width: 560px;
+      margin: 48px auto;
+      padding: 0 20px;
+    }
+    .result-card {
+      background: var(--paper);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow:
+        0 1px 2px rgba(0,0,0,.04),
+        0 10px 30px rgba(46,26,71,.08);
+      border: 1px solid var(--ink-300);
+      animation: rise .35s ease-out both;
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-card__head {
+      height: 6px;
+      background: linear-gradient(90deg, var(--ufaa-purple-800), var(--ufaa-gold-600));
+    }
+
+    .result-card__body {
+      padding: 40px 32px 32px;
+      text-align: center;
+    }
+
+    .status-icon {
+      width: 84px;
+      height: 84px;
+      margin: 0 auto 22px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 40px;
+      line-height: 1;
+    }
+    .status-icon svg { width: 44px; height: 44px; }
+
+    /* success state */
+    .state-success .status-icon {
+      background: var(--ufaa-purple-100);
+      color: var(--ufaa-purple-800);
+      box-shadow: 0 0 0 8px rgba(74,44,115,.08);
+    }
+    .state-success .result-title { color: var(--ufaa-purple-800); }
+
+    /* error state */
+    .state-error .status-icon {
+      background: var(--ufaa-red-100);
+      color: var(--ufaa-red-600);
+      box-shadow: 0 0 0 8px rgba(176,42,55,.08);
+    }
+    .state-error .result-title { color: var(--ufaa-red-600); }
+
+    .result-title {
+      font-size: 24px;
+      font-weight: 700;
+      margin: 0 0 10px;
+      letter-spacing: .2px;
+    }
+    .result-message {
+      font-size: 15px;
+      color: var(--ink-600);
+      line-height: 1.55;
+      margin: 0 auto 26px;
+      max-width: 420px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+    .btn {
+      appearance: none;
+      border: 0;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: .2px;
+      transition: transform .05s ease, box-shadow .15s ease, background .15s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+
+    .btn--primary {
+      background: var(--ufaa-purple-800);
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(46,26,71,.2);
+    }
+    .btn--primary:hover { background: var(--ufaa-purple-900); }
+
+    .btn--ghost {
+      background: #fff;
+      color: var(--ufaa-purple-800);
+      border: 1px solid var(--ufaa-purple-800);
+    }
+    .btn--ghost:hover { background: var(--ufaa-purple-100); }
+
+    .meta {
+      margin-top: 26px;
+      padding-top: 18px;
+      border-top: 1px dashed var(--ink-300);
+      font-size: 12.5px;
+      color: var(--ink-600);
+    }
+    .meta code {
+      background: var(--ufaa-gold-100);
+      color: var(--ufaa-gold-600);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 12px;
+      border: 1px solid var(--ufaa-gold-400);
+    }
+
+    /* ---------- Footer ---------- */
+    footer {
+      border-top: 1px solid var(--ink-300);
+      background: #fff;
+    }
+    .footer-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 16px 20px;
+      font-size: 12.5px;
+      color: var(--ink-600);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: space-between;
+    }
+    .footer-inner a { color: var(--ufaa-purple-800); text-decoration: none; }
+    .footer-inner a:hover { text-decoration: underline; }
+    .footer-tag {
+      color: var(--ufaa-gold-600);
+      font-weight: 700;
+    }
+
+    @media (max-width: 480px) {
+      .result-card__body { padding: 30px 20px 26px; }
+      .result-title { font-size: 21px; }
+      main { margin: 28px auto; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ===== Top bar ===== -->
+  <header class="ufaa-topbar">
+    <div class="ufaa-topbar__inner">
+      <div class="ufaa-logo">UFAA</div>
+      <div>
+        <div class="ufaa-brand__name">Unclaimed Financial Assets Authority</div>
+        <div class="ufaa-brand__sub">Receive · Safeguard · Reunite</div>
+      </div>
+      <div class="ufaa-topbar__spacer"></div>
+    
+    </div>
+  </header>
+
+  <!-- ===== Result card ===== -->
+  <main>
+    <section id="card" class="result-card state-success" role="status" aria-live="polite">
+      <div class="result-card__head"></div>
+      <div class="result-card__body">
+
+        <div id="iconWrap" class="status-icon" aria-hidden="true">
+          <!-- default success check (will be swapped by JS if error) -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 6 9 17l-5-5"/>
+          </svg>
+        </div>
+
+        <h1 id="title" class="result-title">Email verified</h1>
+        <p id="message" class="result-message">
+          Your email address has been verified. You can now sign in to your UFAA account.
+        </p>
+
+        <div id="meta" class="meta" hidden>
+          Error code: <code id="errorCode">unknown</code>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== Footer ===== -->
+  <footer>
+    <div class="footer-inner">
+      <span>© <span id="year"></span> Unclaimed Financial Assets Authority</span>
+      <span>
+        <a href="https://www.ufaa.go.ke" target="_blank" rel="noopener">ufaa.go.ke</a>
+        <span class="footer-tag">· Secure verification</span>
+      </span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var params   = new URLSearchParams(window.location.search);
+      var success  = (params.get("success") || "").toLowerCase() === "true";
+      var errorRaw = params.get("error") || "";
+
+      var card     = document.getElementById("card");
+      var title    = document.getElementById("title");
+      var message  = document.getElementById("message");
+      var iconWrap = document.getElementById("iconWrap");
+      var meta     = document.getElementById("meta");
+      var errCode  = document.getElementById("errorCode");
+      var primary  = document.getElementById("primaryBtn");
+
+      var ICON_OK =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
+        'stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+      var ICON_WARN =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+        'stroke-linecap="round" stroke-linejoin="round">' +
+        '<circle cx="12" cy="12" r="9"/>' +
+        '<line x1="12" y1="8" x2="12" y2="13"/>' +
+        '<line x1="12" y1="16.5" x2="12" y2="16.51"/></svg>';
+
+      // Human-friendly explanations for the error codes the backend can emit
+      var ERROR_COPY = {
+        "missing_params": {
+          title: "Verification link is incomplete",
+          msg:   "The link is missing the email or token. Please open the link from your verification email, or request a new one."
+        },
+        "invalid_token": {
+          title: "Invalid verification link",
+          msg:   "This verification link is invalid. Please request a new verification email."
+        },
+        "invalid_or_expired_verification_token/code": {
+          title: "Link expired or already used",
+          msg:   "This verification link has expired or was already used. Request a new one to continue."
+        },
+        "email_already_verified": {
+          title: "Email already verified",
+          msg:   "This email address is already verified. You can sign in to your account."
+        },
+        "email_already_verified.": {
+          title: "Email already verified",
+          msg:   "This email address is already verified. You can sign in to your account."
+        },
+        "user_with_this_email_does_not_exist": {
+          title: "Account not found",
+          msg:   "We could not find an account with that email address."
+        }
+      };
+
+      // Normalisation in case the backend returns a phrase like
+      // "Invalid or expired verification token/code"
+      function normalize(code) {
+        if (!code) return "";
+        var c = code.trim().toLowerCase();
+        c = c.replace(/[\s.]+/g, "_").replace(/_+$/g, "");
+        if (c.indexOf("invalid_or_expired") === 0) {
+          return "invalid_or_expired_verification_token/code";
+        }
+        if (c.indexOf("email_already_verified") === 0) {
+          return "email_already_verified";
+        }
+        return c;
+      }
+
+      function showSuccess() {
+        card.classList.remove("state-error");
+        card.classList.add("state-success");
+        iconWrap.innerHTML = ICON_OK;
+        title.textContent = "Email verified";
+        message.textContent =
+          "Your email address has been verified. You can now sign in to your UFAA account.";
+        primary.textContent = "Continue to sign in";
+        primary.href = "/login/";
+        meta.hidden = true;
+        document.title = "Email verified · UFAA";
+      }
+
+      function showError(code) {
+        var key = normalize(code);
+        var copy = ERROR_COPY[key] || {
+          title: "We couldn't verify your email",
+          msg:   "Something went wrong while verifying your email. Please request a new verification link or contact support."
+        };
+
+        card.classList.remove("state-success");
+        card.classList.add("state-error");
+        iconWrap.innerHTML = ICON_WARN;
+        title.textContent = copy.title;
+        message.textContent = copy.msg;
+
+        if (key === "email_already_verified") {
+          primary.textContent = "Sign in";
+          primary.href = "/login/";
+        } else {
+          primary.textContent = "Request new link";
+          primary.href = "/resend-verification/"; // adjust to your frontend route
+        }
+
+        if (code) {
+          errCode.textContent = code;
+          meta.hidden = false;
+        } else {
+          meta.hidden = true;
+        }
+        document.title = copy.title + " · UFAA";
+      }
+
+      if (success) {
+        showSuccess();
+      } else if (errorRaw) {
+        showError(errorRaw);
+      } else {
+        // Neither success=true nor error=… — treat as an unknown outcome
+        showError("");
+      }
+
+      document.getElementById("year").textContent = new Date().getFullYear();
+    })();
+  </script>
+</body>
+</html>

@@ -1246,29 +1246,64 @@ def resend_verification(request):
 @api_view(['GET', 'POST'])
 @permission_classes([AllowAny])
 def verify_email(request):
+    """
+    Handles email verification.
+
+    - GET: Called when the user clicks the verification link in their email.
+      Redirects back to the frontend with success/error query params.
+    - POST: API call with {'email': ..., 'token': ...} or {'email': ..., 'verification_code': ...}
+    """
+    # Use a consistent frontend verification path
+    frontend_verify_path = "/verify-email"
+
     if request.method == 'GET':
         token = request.GET.get('token')
         email = request.GET.get('email')
+        code = request.GET.get('code', '')
 
-        if not email or not token:
+        frontend_url = getattr(settings, 'FRONTEND_URL', '').rstrip('/')
+
+        if not email or (not token and not code):
+            logger.warning(
+                "Verify email GET missing params: email=%s, token=%s, code=%s",
+                bool(email), bool(token), bool(code)
+            )
             return redirect(
-                f"{settings.FRONTEND_URL}/email-verification"
+                f"{frontend_url}{frontend_verify_path}"
                 f"?success=false&error=missing_params"
             )
 
-        data = {'email': email, 'token': token, 'verification_code': ''}
+        data = {
+            'email': email,
+            'token': token or '',
+            'verification_code': code or '',
+        }
         serializer = VerifyEmailSerializer(data=data)
 
         if serializer.is_valid():
             serializer.save()
+            logger.info("Email verified successfully via GET for %s", email)
             return redirect(
-                f"{settings.FRONTEND_URL}/email-verification?success=true"
+                f"{frontend_url}{frontend_verify_path}?success=true"
             )
+
+        logger.warning(
+            "Email verification failed via GET for %s: %s",
+            email, serializer.errors
+        )
+        # Extract the first error message to display on the frontend
+        error_msg = "invalid_token"
+        if 'non_field_errors' in serializer.errors:
+            error_msg = str(serializer.errors['non_field_errors'][0]).replace(' ', '_').lower()
+        elif 'email' in serializer.errors:
+            error_msg = str(serializer.errors['email'][0]).replace(' ', '_').lower()
+
         return redirect(
-            f"{settings.FRONTEND_URL}/email-verification"
-            f"?success=false&error=invalid_token"
+            f"{frontend_url}{frontend_verify_path}"
+            f"?success=false&error={error_msg}"
         )
 
+    # POST
     serializer = VerifyEmailSerializer(data=request.data)
 
     if serializer.is_valid():

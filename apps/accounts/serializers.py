@@ -1,19 +1,97 @@
 # apps/accounts/serializers.py
-from rest_framework import serializers
+import logging
+import random
+import re
+
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.core.mail import send_mail
-from django.conf import settings
-from django.utils.crypto import get_random_string
-from django.utils import timezone
 from django.db import models
+from django.utils import timezone
+from django.utils.crypto import get_random_string
+
+from rest_framework import serializers
 
 from .models import User, StaffProfile, AccountDeletionRequest, Notification
 
-import random
-from datetime import timedelta
+logger = logging.getLogger(__name__)
 
 
+# ============================================================
+# Helpers
+# ============================================================
+def _frontend_url():
+    """Return FRONTEND_URL with no trailing slash."""
+    return (getattr(settings, 'FRONTEND_URL', '') or '').rstrip('/')
+
+
+def _backend_url():
+    """
+    Return BACKEND_URL with no trailing slash.
+
+    Falls back to FRONTEND_URL if BACKEND_URL is not defined, but
+    for correct behaviour you should define BACKEND_URL in settings.py,
+    e.g. BACKEND_URL = "https://mobile.ufaa.go.ke".
+    """
+    backend = getattr(settings, 'BACKEND_URL', None)
+    if backend:
+        return backend.rstrip('/')
+    return _frontend_url()
+
+
+def _send_verification_email(user, token, code):
+    """
+    Sends the verification email.
+
+    The link points at the BACKEND API GET endpoint
+    (/api/auth/verify-email/), which validates the token and then
+    redirects the user to the FRONTEND_URL confirmation page.
+    """
+    try:
+        backend = _backend_url()
+        # IMPORTANT: single slash everywhere, and point at the API route
+        verification_url = (
+            f"{backend}/api/auth/verify-email/"
+            f"?token={token}&email={user.email}"
+        )
+
+        subject = 'Verify Your UFAA Account'
+        html_message = f"""
+        <!DOCTYPE html>
+        <html>
+        <body>
+            <h2>Welcome to UFAA Reunite</h2>
+            <p>Dear {user.get_full_name() or user.username},</p>
+            <p>Please verify your email address to activate your account.</p>
+            <p><a href="{verification_url}">Verify Email Address</a></p>
+            <p>Or enter this code: <b>{code}</b></p>
+            <p>This link expires in 24 hours.</p>
+        </body>
+        </html>
+        """
+        plain_message = (
+            f"Verify your UFAA account: {verification_url} (code: {code})"
+        )
+
+        send_mail(
+            subject=subject,
+            message=plain_message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        logger.info("Verification email sent to %s", user.email)
+    except Exception as e:
+        logger.exception(
+            "Failed to send verification email to %s: %s", user.email, e
+        )
+
+
+# ============================================================
+# User
+# ============================================================
 class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
 
@@ -41,25 +119,56 @@ class UserSerializer(serializers.ModelSerializer):
         return obj.get_full_name() or obj.name or obj.username
 
 
+# ============================================================
+# Registration
+# ============================================================
 class RegisterSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True, required=True, validators=[validate_password])
+    password = serializers.CharField(
+        write_only=True, required=True, validators=[validate_password]
+    )
     confirm_password = serializers.CharField(write_only=True, required=True)
 
-    surname = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    other_names = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    nationality = serializers.CharField(write_only=True, required=False, default='Kenyan')
+    surname = serializers.CharField(
+        write_only=True, required=False, allow_blank=True
+    )
+    other_names = serializers.CharField(
+        write_only=True, required=False, allow_blank=True
+    )
+    nationality = serializers.CharField(
+        write_only=True, required=False, default='Kenyan'
+    )
 
-    town = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    estate_name = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    physical_address = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    postal_address = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    county_of_residence = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    alternative_phone = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    town = serializers.CharField(
+        write_only=True, required=False, allow_blank=True
+    )
+    estate_name = serializers.CharField(
+        write_only=True, required=False, allow_blank=True
+    )
+    physical_address = serializers.CharField(
+        write_only=True, required=False, allow_blank=True
+    )
+    postal_address = serializers.CharField(
+        write_only=True, required=False, allow_blank=True
+    )
+    county_of_residence = serializers.CharField(
+        write_only=True, required=False, allow_blank=True
+    )
+    alternative_phone = serializers.CharField(
+        write_only=True, required=False, allow_blank=True
+    )
 
-    kra_pin = serializers.CharField(write_only=True, required=False, allow_blank=True, allow_null=True)
-    passport_no = serializers.CharField(write_only=True, required=False, allow_blank=True, allow_null=True)
-    has_disability = serializers.BooleanField(write_only=True, required=False, default=False)
-    disability_category = serializers.CharField(write_only=True, required=False, allow_blank=True, allow_null=True)
+    kra_pin = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, allow_null=True
+    )
+    passport_no = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, allow_null=True
+    )
+    has_disability = serializers.BooleanField(
+        write_only=True, required=False, default=False
+    )
+    disability_category = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, allow_null=True
+    )
 
     class Meta:
         model = User
@@ -75,7 +184,9 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         if attrs['password'] != attrs['confirm_password']:
-            raise serializers.ValidationError({"password": "Password fields didn't match."})
+            raise serializers.ValidationError(
+                {"password": "Password fields didn't match."}
+            )
 
         surname = attrs.pop('surname', '')
         other_names = attrs.pop('other_names', '')
@@ -130,76 +241,62 @@ class RegisterSerializer(serializers.ModelSerializer):
 
         if not id_number and not passport_no_final:
             raise serializers.ValidationError({
-                "id_number": "Either National ID Number or Passport Number is required"
+                "id_number": (
+                    "Either National ID Number or Passport Number is required"
+                )
             })
 
         if nationality == 'Kenyan' and id_number:
             id_str = str(id_number).strip()
             if not id_str.isdigit():
-               raise serializers.ValidationError({
-                   "id_number": "ID Number must contain digits only."
-               })
+                raise serializers.ValidationError({
+                    "id_number": "ID Number must contain digits only."
+                })
             if len(id_str) not in (6, 7, 8):
-               raise serializers.ValidationError({
-                   "id_number": "ID Number must be 6, 7, or 8 digits."
+                raise serializers.ValidationError({
+                    "id_number": "ID Number must be 6, 7, or 8 digits."
                 })
 
         if passport_no_final:
             passport_str = str(passport_no_final)
             if len(passport_str) < 6 or len(passport_str) > 9:
-                raise serializers.ValidationError({"passport_no": "Passport number must be 6-9 characters"})
+                raise serializers.ValidationError({
+                    "passport_no": "Passport number must be 6-9 characters"
+                })
 
         if id_number and User.all_objects.filter(id_number=id_number).exists():
-            raise serializers.ValidationError({"id_number": "User with this ID Number already exists."})
+            raise serializers.ValidationError({
+                "id_number": "User with this ID Number already exists."
+            })
 
-        if passport_no_final and User.all_objects.filter(passport_no=passport_no_final).exists():
-            raise serializers.ValidationError({"passport_no": "User with this Passport Number already exists."})
+        if passport_no_final and User.all_objects.filter(
+            passport_no=passport_no_final
+        ).exists():
+            raise serializers.ValidationError({
+                "passport_no": "User with this Passport Number already exists."
+            })
 
         if User.all_objects.filter(email=attrs.get('email')).exists():
-            raise serializers.ValidationError({"email": "User with this email already exists."})
+            raise serializers.ValidationError({
+                "email": "User with this email already exists."
+            })
 
-        if User.all_objects.filter(phone_no=attrs.get('phone_no')).exists():
-            raise serializers.ValidationError({"phone_no": "User with this phone number already exists."})
+        if User.all_objects.filter(
+            phone_no=attrs.get('phone_no')
+        ).exists():
+            raise serializers.ValidationError({
+                "phone_no": "User with this phone number already exists."
+            })
 
         if User.all_objects.filter(username=attrs.get('username')).exists():
-            raise serializers.ValidationError({"username": "Username already taken."})
+            raise serializers.ValidationError({
+                "username": "Username already taken."
+            })
 
         return attrs
 
     def _generate_verification_code(self):
         return ''.join([str(random.randint(0, 9)) for _ in range(6)])
-
-    def _send_verification_email(self, user, token, code):
-        try:
-            frontend_url = getattr(settings, 'FRONTEND_URL', 'https://mobile.ufaa.go.ke')
-            verification_url = f"{frontend_url}/verify-email?token={token}&email={user.email}"
-
-            subject = 'Verify Your UFAA Account'
-            html_message = f"""
-            <!DOCTYPE html>
-            <html>
-            <body>
-                <h2>Welcome to UFAA Reunite</h2>
-                <p>Dear {user.get_full_name() or user.username},</p>
-                <p>Please verify your email address to activate your account.</p>
-                <p><a href="{verification_url}">Verify Email Address</a></p>
-                <p>Or enter this code: <b>{code}</b></p>
-                <p>This link expires in 24 hours.</p>
-            </body>
-            </html>
-            """
-            plain_message = f"Verify your UFAA account: {verification_url} (code: {code})"
-
-            send_mail(
-                subject=subject,
-                message=plain_message,
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[user.email],
-                html_message=html_message,
-                fail_silently=False,
-            )
-        except Exception as e:
-            print(f"Failed to send verification email to {user.email}: {e}")
 
     def create(self, validated_data):
         validated_data.pop('confirm_password')
@@ -207,7 +304,10 @@ class RegisterSerializer(serializers.ModelSerializer):
         username = validated_data.get('username')
         if not username or len(username) < 3:
             email = validated_data.get('email', '')
-            username = email.split('@')[0] if email else f"user_{validated_data.get('phone_no', '')[-6:]}"
+            username = (
+                email.split('@')[0] if email
+                else f"user_{validated_data.get('phone_no', '')[-6:]}"
+            )
             base_username = username
             counter = 1
             while User.all_objects.filter(username=username).exists():
@@ -230,17 +330,24 @@ class RegisterSerializer(serializers.ModelSerializer):
         user.save()
 
         try:
-            self._send_verification_email(user, verification_token, verification_code)
+            _send_verification_email(user, verification_token, verification_code)
         except Exception as e:
-            print(f"Verification email sending failed but user created: {e}")
+            logger.exception(
+                "Verification email sending failed but user created: %s", e
+            )
 
         return user
 
 
+# ============================================================
+# Email verification
+# ============================================================
 class VerifyEmailSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)
     token = serializers.CharField(required=False, allow_blank=True)
-    verification_code = serializers.CharField(required=False, allow_blank=True, max_length=6, min_length=6)
+    verification_code = serializers.CharField(
+        required=False, allow_blank=True, max_length=6, min_length=6
+    )
 
     def validate(self, attrs):
         email = attrs.get('email')
@@ -248,15 +355,21 @@ class VerifyEmailSerializer(serializers.Serializer):
         verification_code = attrs.get('verification_code', '')
 
         if not token and not verification_code:
-            raise serializers.ValidationError("Either verification token or code is required")
+            raise serializers.ValidationError(
+                "Either verification token or code is required"
+            )
 
         try:
             user = User.objects.get(email=email)
         except User.DoesNotExist:
-            raise serializers.ValidationError({"email": "User with this email does not exist"})
+            raise serializers.ValidationError({
+                "email": "User with this email does not exist"
+            })
 
         if user.is_verified:
-            raise serializers.ValidationError({"email": "Email already verified"})
+            raise serializers.ValidationError({
+                "email": "Email already verified"
+            })
 
         if token and user.verification_token == token:
             attrs['user'] = user
@@ -267,14 +380,18 @@ class VerifyEmailSerializer(serializers.Serializer):
                 attrs['user'] = user
                 return attrs
 
-        raise serializers.ValidationError("Invalid or expired verification token/code")
+        raise serializers.ValidationError(
+            "Invalid or expired verification token/code"
+        )
 
     def save(self):
         user = self.validated_data['user']
         user.is_verified = True
         user.verification_token = ''
         user.temporary_verification_code = ''
-        user.save(update_fields=['is_verified', 'verification_token', 'temporary_verification_code'])
+        user.save(update_fields=[
+            'is_verified', 'verification_token', 'temporary_verification_code'
+        ])
         return user
 
 
@@ -282,7 +399,6 @@ class ResendVerificationSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)
 
     def _generate_verification_code(self):
-        import random
         return ''.join([str(random.randint(0, 9)) for _ in range(6)])
 
     def validate_email(self, value):
@@ -292,7 +408,9 @@ class ResendVerificationSerializer(serializers.Serializer):
                 raise serializers.ValidationError("Email already verified")
             self.user = user
         except User.DoesNotExist:
-            raise serializers.ValidationError("No user found with this email")
+            raise serializers.ValidationError(
+                "No user found with this email"
+            )
         return value
 
     def save(self):
@@ -301,7 +419,13 @@ class ResendVerificationSerializer(serializers.Serializer):
 
         self.user.verification_token = new_token
         self.user.temporary_verification_code = new_code
-        self.user.save(update_fields=['verification_token', 'temporary_verification_code'])
+        self.user.save(update_fields=[
+            'verification_token', 'temporary_verification_code'
+        ])
+
+        # Actually resend the email with the new token/code
+        _send_verification_email(self.user, new_token, new_code)
+
         return self.user
 
 
@@ -321,14 +445,23 @@ class CheckVerificationStatusSerializer(serializers.Serializer):
             'email': self.user.email,
             'is_verified': self.user.is_verified,
             'username': self.user.username,
-            'full_name': self.user.get_full_name() or self.user.name or self.user.username,
+            'full_name': (
+                self.user.get_full_name()
+                or self.user.name
+                or self.user.username
+            ),
         }
 
 
+# ============================================================
+# Login
+# ============================================================
 class LoginSerializer(serializers.Serializer):
     identifier = serializers.CharField(required=True)
     password = serializers.CharField(required=True, write_only=True)
-    device_fingerprint = serializers.CharField(required=False, allow_blank=True)
+    device_fingerprint = serializers.CharField(
+        required=False, allow_blank=True
+    )
 
     def validate(self, attrs):
         identifier = attrs.get('identifier')
@@ -340,11 +473,18 @@ class LoginSerializer(serializers.Serializer):
             user = User.objects.filter(email=identifier).first()
         elif identifier.isdigit() and len(identifier) == 8:
             user = User.objects.filter(id_number=identifier).first()
-        elif identifier.startswith('0') or identifier.startswith('+') or identifier.startswith('07') or identifier.startswith('01'):
+        elif (
+            identifier.startswith('0')
+            or identifier.startswith('+')
+            or identifier.startswith('07')
+            or identifier.startswith('01')
+        ):
             clean_phone = identifier
             if clean_phone.startswith('+254'):
                 clean_phone = '0' + clean_phone[4:]
-            user = User.objects.filter(phone_no__icontains=clean_phone[-9:]).first()
+            user = User.objects.filter(
+                phone_no__icontains=clean_phone[-9:]
+            ).first()
         else:
             user = User.objects.filter(passport_no=identifier).first()
 
@@ -363,22 +503,27 @@ class LoginSerializer(serializers.Serializer):
             else:
                 lookup = models.Q(passport_no=identifier)
 
-            soft_deleted = User.all_objects.filter(lookup, is_deleted=True).first()
+            soft_deleted = User.all_objects.filter(
+                lookup, is_deleted=True
+            ).first()
             if soft_deleted is not None:
                 raise serializers.ValidationError(
-                    "This account has been deleted. If you believe this is a mistake, "
-                    "please contact support."
+                    "This account has been deleted. If you believe this is "
+                    "a mistake, please contact support."
                 )
 
         if not user:
             raise serializers.ValidationError(
-                "Invalid credentials. Please check your ID Number, Email, or Phone Number."
+                "Invalid credentials. Please check your ID Number, Email, "
+                "or Phone Number."
             )
 
         request = self.context.get('request')
 
         if request:
-            auth_user = authenticate(request=request, username=user.username, password=password)
+            auth_user = authenticate(
+                request=request, username=user.username, password=password
+            )
         else:
             auth_user = authenticate(username=user.username, password=password)
 
@@ -398,6 +543,9 @@ class LoginSerializer(serializers.Serializer):
         return attrs
 
 
+# ============================================================
+# Password management
+# ============================================================
 class ForgotPasswordSerializer(serializers.Serializer):
     identifier = serializers.CharField(required=True)
 
@@ -422,7 +570,6 @@ class ForgotPasswordSerializer(serializers.Serializer):
                 pass
 
         if not user:
-            import re
             phone_clean = re.sub(r'[\s\-\(\)\+]', '', value)
             if phone_clean.startswith('0') and len(phone_clean) == 10:
                 phone_clean = '254' + phone_clean[1:]
@@ -440,24 +587,32 @@ class ForgotPasswordSerializer(serializers.Serializer):
                     user = User.objects.get(secondary_phone_no=phone_clean)
                 except User.DoesNotExist:
                     try:
-                        user = User.objects.get(phone_no__endswith=phone_clean[-9:])
+                        user = User.objects.get(
+                            phone_no__endswith=phone_clean[-9:]
+                        )
                     except User.DoesNotExist:
                         pass
 
         if not user:
             soft_deleted = None
             if '@' in value and '.' in value:
-                soft_deleted = User.all_objects.filter(email=value, is_deleted=True).first()
+                soft_deleted = User.all_objects.filter(
+                    email=value, is_deleted=True
+                ).first()
             elif value.isdigit() and len(value) in [7, 8]:
-                soft_deleted = User.all_objects.filter(id_number=value, is_deleted=True).first()
+                soft_deleted = User.all_objects.filter(
+                    id_number=value, is_deleted=True
+                ).first()
 
             if soft_deleted is not None:
                 raise serializers.ValidationError(
-                    "This account has been deleted. Password reset is not available."
+                    "This account has been deleted. "
+                    "Password reset is not available."
                 )
 
             raise serializers.ValidationError(
-                "No user found with the provided identifier. Please check your email, ID number, or phone number."
+                "No user found with the provided identifier. Please check "
+                "your email, ID number, or phone number."
             )
 
         self.context['user'] = user
@@ -474,8 +629,8 @@ class ForgotPasswordSerializer(serializers.Serializer):
         user.reset_token_created_at = timezone.now()
         user.save(update_fields=['reset_token', 'reset_token_created_at'])
 
-        frontend_url = getattr(settings, 'FRONTEND_URL', 'https://mobile.ufaa.go.ke').rstrip('/')
-        reset_url = f"{frontend_url}/reset-password/?token={reset_token}"
+        frontend = _frontend_url()
+        reset_url = f"{frontend}/reset-password/?token={reset_token}"
 
         context = {
             'user': user,
@@ -488,7 +643,9 @@ class ForgotPasswordSerializer(serializers.Serializer):
         subject = 'Reset Your UFAA Account Password'
 
         try:
-            html_message = render_to_string('emails/password_reset_email.html', context)
+            html_message = render_to_string(
+                'emails/password_reset_email.html', context
+            )
             plain_message = strip_tags(html_message)
 
             send_mail(
@@ -500,7 +657,10 @@ class ForgotPasswordSerializer(serializers.Serializer):
                 fail_silently=False,
             )
         except Exception as e:
-            print(f"Failed to send email to {user.email}: {e}")
+            logger.exception(
+                "Failed to send password reset email to %s: %s",
+                user.email, e,
+            )
 
         return {
             'email': user.email,
@@ -511,45 +671,61 @@ class ForgotPasswordSerializer(serializers.Serializer):
 
 class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(required=True)
-    new_password = serializers.CharField(required=True, validators=[validate_password])
+    new_password = serializers.CharField(
+        required=True, validators=[validate_password]
+    )
     confirm_new_password = serializers.CharField(required=True)
 
     def validate(self, attrs):
         if attrs['new_password'] != attrs['confirm_new_password']:
-            raise serializers.ValidationError({"confirm_new_password": "New passwords don't match."})
+            raise serializers.ValidationError({
+                "confirm_new_password": "New passwords don't match."
+            })
         return attrs
 
 
 class ResetPasswordSerializer(serializers.Serializer):
     token = serializers.CharField(required=True)
-    new_password = serializers.CharField(required=True, validators=[validate_password])
+    new_password = serializers.CharField(
+        required=True, validators=[validate_password]
+    )
     confirm_new_password = serializers.CharField(required=True)
 
     def validate(self, attrs):
         if attrs['new_password'] != attrs['confirm_new_password']:
-            raise serializers.ValidationError({"confirm_new_password": "Passwords don't match."})
+            raise serializers.ValidationError({
+                "confirm_new_password": "Passwords don't match."
+            })
 
         token = attrs.get('token')
 
         try:
             user = User.all_objects.get(reset_token=token)
         except User.DoesNotExist:
-            raise serializers.ValidationError({"token": "Invalid reset token."})
+            raise serializers.ValidationError({
+                "token": "Invalid reset token."
+            })
 
         if user.is_deleted:
             raise serializers.ValidationError({
-                "token": "This account has been deleted. Password reset is not available."
+                "token": "This account has been deleted. "
+                         "Password reset is not available."
             })
 
         if user.reset_token_created_at:
             expiry_seconds = 3600
-            seconds_passed = (timezone.now() - user.reset_token_created_at).seconds
+            seconds_passed = (
+                timezone.now() - user.reset_token_created_at
+            ).seconds
             if seconds_passed > expiry_seconds:
-                raise serializers.ValidationError(
-                    {"token": "Reset token has expired. Please request a new one."}
-                )
+                raise serializers.ValidationError({
+                    "token": "Reset token has expired. "
+                             "Please request a new one."
+                })
         else:
-            raise serializers.ValidationError({"token": "Invalid reset token."})
+            raise serializers.ValidationError({
+                "token": "Invalid reset token."
+            })
 
         attrs['user'] = user
         return attrs
@@ -559,10 +735,15 @@ class ResetPasswordSerializer(serializers.Serializer):
         user.set_password(self.validated_data['new_password'])
         user.reset_token = ''
         user.reset_token_created_at = None
-        user.save(update_fields=['password', 'reset_token', 'reset_token_created_at'])
+        user.save(update_fields=[
+            'password', 'reset_token', 'reset_token_created_at'
+        ])
         return user
 
 
+# ============================================================
+# Staff profile
+# ============================================================
 class StaffProfileSerializer(serializers.ModelSerializer):
     user_details = UserSerializer(source='user', read_only=True)
     full_name = serializers.SerializerMethodField()
@@ -588,6 +769,9 @@ class StaffProfileSerializer(serializers.ModelSerializer):
         return obj.user.id_number
 
 
+# ============================================================
+# Delete account
+# ============================================================
 class DeleteAccountSerializer(serializers.Serializer):
     """
     Soft-delete the authenticated user's account.
@@ -622,9 +806,9 @@ class DeleteAccountSerializer(serializers.Serializer):
             raise serializers.ValidationError("User context is required.")
 
         if getattr(user, 'is_deleted', False):
-            raise serializers.ValidationError(
-                {"detail": "This account has already been deleted."}
-            )
+            raise serializers.ValidationError({
+                "detail": "This account has already been deleted."
+            })
 
         if not attrs.get('confirm'):
             raise serializers.ValidationError({
@@ -636,7 +820,11 @@ class DeleteAccountSerializer(serializers.Serializer):
                 "password": "Incorrect password."
             })
 
-        if user.is_superuser or getattr(user, 'is_staff_member', False) or user.role == 'admin':
+        if (
+            user.is_superuser
+            or getattr(user, 'is_staff_member', False)
+            or user.role == 'admin'
+        ):
             raise serializers.ValidationError({
                 "detail": (
                     "Staff and admin accounts cannot be deleted through "
@@ -707,7 +895,9 @@ class DeleteAccountSerializer(serializers.Serializer):
         user.is_deleted = True
         user.deleted_at = timezone.now()
         user.deletion_reason = self.validated_data.get('reason', '')
-        user.deletion_reason_details = self.validated_data.get('reason_details', '')
+        user.deletion_reason_details = self.validated_data.get(
+            'reason_details', ''
+        )
         user.deletion_requested_ip = ip
 
         user.save(update_fields=[
@@ -729,7 +919,9 @@ class DeleteAccountSerializer(serializers.Serializer):
             reason=self.validated_data.get('reason', ''),
             reason_details=self.validated_data.get('reason_details', ''),
             ip_address=ip,
-            user_agent=(request.META.get('HTTP_USER_AGENT', '') if request else ''),
+            user_agent=(
+                request.META.get('HTTP_USER_AGENT', '') if request else ''
+            ),
         )
 
         return snapshot
@@ -748,8 +940,9 @@ class DeleteAccountSerializer(serializers.Serializer):
         )
 
 
-# ==================== NOTIFICATIONS ====================
-
+# ============================================================
+# Notifications
+# ============================================================
 class NotificationSerializer(serializers.ModelSerializer):
     """
     Serializer for the in-app Notification model.
